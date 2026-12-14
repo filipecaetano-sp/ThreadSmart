@@ -30,6 +30,6 @@ dependencies {
     api(project(":core"))
     api(libs.androidx.datastore.preferences)
     api(libs.kotlinx.coroutines.android)
-    implementation(libs.androidx.room.runtime)
+    api(libs.androidx.room.runtime)
     ksp(libs.androidx.room.compiler)
 }
