@@ -3,20 +3,15 @@
 Assistente Android (Kotlin + Android Views) para **revisar publicações do Threads com confirmação individual**.
 Nenhuma curtida é feita sem a sua confirmação, e o aplicativo nunca tenta disfarçar automação nem contornar restrições.
 
-**Entrega 0.4.0-preview:** consulte `docs/ENTREGA_0.4.md` para resultados independentes, mudanças e bloqueios. Não há APK nesta entrega.
+**Entrega 0.4.1-preview:** revisão corretiva de diagnóstico, carregamento, visibilidade e painel flutuante, sobre o commit `9d47de60bc78f462793225a590cf9d1569e2c975`. Consulte `docs/ENTREGA_0.4.1.md` para evidências e pendências.
 
-## Status do projeto
+A versão 0.4.0 foi compilada no GitHub Actions, passou nos testes e no lint Android e teve APK debug publicado. A validação em aparelho revelou que o painel abria, mas o detector permanecia em carregamento. A versão 0.4.1 tem correções no código e testes locais; a nova compilação e a validação em aparelho ainda são necessárias.
 
-| Fase | Conteúdo | Situação |
-|------|----------|----------|
-| 1 | Núcleo em Kotlin puro: máquina de estados, Account Guardian, detector de restrições PT/EN, classificador de curtidas, relevância, duplicatas, testes e CI | **Escrita; validada localmente; CI ainda não executado** |
-| 2 | Session Manager, estatísticas, configurações, registro de eventos (núcleo) + Room e DataStore (módulo `:data`) | **Núcleo: 137 testes validados localmente. Módulo `:data`: escrito, NÃO compilado** |
-| 3 | Pesquisa técnica, leitura da tela (núcleo), serviço de acessibilidade, painel flutuante, tela de consentimento e APK de depuração | **Núcleo: 162 testes validados localmente. Módulo `:app` (serviço, painel, tela): escrito, NÃO compilado, NÃO testado em aparelho** |
-| 4 (preview) | Interface de 7 abas, indicadores e gráficos reais, histórico, diagnóstico local, laboratório de casos sintéticos e privacidade. | Código escrito; APK, visão computacional e validação instrumentada pendentes |
+- Fechar (×): encerra sessão ativa ou pausada, cancela tarefas pendentes e oculta o painel, inclusive após reiniciar o serviço. Reabra pela tela inicial do ThreadSmart. Não revoga a permissão de acessibilidade do Android.
+- Reanalisar tela: solicita uma leitura manual e apresenta mensagens de diagnóstico, sem executar interações externas.
+- Avisos globais, restrições, incerteza, confirmação individual e limites do Guardian continuam preservados. A visão computacional e os testes instrumentados não estão implementados.
 
-**APK:** o workflow do GitHub Actions gera um APK de depuração (`threadsmart-apk-debug`) do módulo `:app`, mas esse código
-ainda não foi compilado nem testado em um aparelho. Veja `docs/PESQUISA_TECNICA.md` antes de instalar: o uso em contas
-reais viola os termos da Meta e pode causar restrição da conta.
+**APK:** o GitHub Actions publica `threadsmart-apk-debug` após compilar e verificar a assinatura. O APK debug é destinado a testes. O uso de acessibilidade em contas reais pode levar a restrições do Threads; os limites não oferecem proteção contra suspensão. Prefira o laboratório local ou um emulador, e mantenha o Play Protect ativo.
 
 ## Como rodar os testes
 

@@ -184,6 +184,38 @@ class AcessibilidadeTest {
     }
 
     @Test
+    fun progressoDeMidiaNaoBloqueiaPublicacaoVisivel() {
+        val detector = DetectorDeSituacaoDaTela()
+        val progresso = NoDeInterface(classe = "android.widget.ProgressBar")
+        val feed = raiz(publicacao("publicação válida com vídeo", "Curtir", 100, listOf(progresso)))
+        assertEquals(SituacaoDaTela.NORMAL, detector.analisar(feed, emptyList(), haPublicacaoVisivel = true))
+        assertEquals(SituacaoDaTela.CARREGANDO, detector.analisar(feed, emptyList(), haPublicacaoVisivel = false))
+    }
+
+    @Test
+    fun avisoGlobalContinuaPrioritarioMesmoComPublicacaoVisivel() {
+        val detector = DetectorDeSituacaoDaTela()
+        val feed = raiz(publicacao("publicação normal com texto", "Curtir", 100))
+        assertEquals(SituacaoDaTela.CARREGANDO, detector.analisar(feed, listOf("Carregando"), true))
+        assertEquals(SituacaoDaTela.SEM_CONEXAO, detector.analisar(feed, listOf("Sem conexão"), true))
+    }
+
+    @Test
+    fun progressoInvisivelNaoBloqueiaLeitura() {
+        val feed = raiz(NoDeInterface(classe = "android.widget.ProgressBar", visivelAoUsuario = false))
+        assertEquals(SituacaoDaTela.NORMAL, DetectorDeSituacaoDaTela().analisar(feed, emptyList()))
+    }
+
+    @Test
+    fun botaoInvisivelNaoPodeGerarConfirmacao() {
+        val post = publicacao("publicação válida com texto suficiente", "Curtir", 100)
+        val invisivel = post.copy(filhos = post.filhos.map { if (it.descricao == "Curtir") it.copy(visivelAoUsuario = false) else it })
+        val p = extrair(invisivel).publicacoes.single()
+        assertEquals(0.0, p.fracaoVisivelDoBotao)
+        assertFalse(classificador.classificar(p.observada.evidenciasCurtida).podeSolicitarConfirmacao)
+    }
+
+    @Test
     fun rolagemEhDeterministicaEDentroDaTela() {
         val cima = PlanejadorDeRolagem.paraProximaPublicacao(tela)
         assertEquals(cima, PlanejadorDeRolagem.paraProximaPublicacao(tela))

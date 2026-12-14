@@ -45,7 +45,8 @@ internal object ConversorDeArvore {
                 selecionado = no.isSelected,
                 marcado = no.isChecked,
                 ehCampoDeSenha = no.isPassword,
-                filhos = filhos
+                filhos = filhos,
+                visivelAoUsuario = no.isVisibleToUser
             )
             originais[convertido] = no
             return convertido

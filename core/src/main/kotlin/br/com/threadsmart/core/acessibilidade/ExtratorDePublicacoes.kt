@@ -98,7 +98,7 @@ class ExtratorDePublicacoes(
                 semIdentificacao++
                 continue
             }
-            val fracao = botao.no.retangulo.fracaoVisivelEm(tela)
+            val fracao = if (botao.no.visivelAoUsuario) botao.no.retangulo.fracaoVisivelEm(tela) else 0.0
             val evidencias = evidenciasDoBotao(botao.no, fracao)
             publicacoes.add(
                 PublicacaoExtraida(

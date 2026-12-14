@@ -38,7 +38,8 @@ data class NoDeInterface(
     val selecionado: Boolean = false,
     val marcado: Boolean = false,
     val ehCampoDeSenha: Boolean = false,
-    val filhos: List<NoDeInterface> = emptyList()
+    val filhos: List<NoDeInterface> = emptyList(),
+    val visivelAoUsuario: Boolean = true
 ) {
     /** Percorre este nó e todos os descendentes, em profundidade. */
     fun percorrer(acao: (NoDeInterface) -> Unit) {

@@ -203,8 +203,8 @@ class MainActivity : Activity() {
 
     private fun atualizarStatusDoServico() {
         val ativos = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
-        val nosso = ComponentName(this, ServicoDoThreadSmart::class.java).flattenToString()
-        val ligado = ativos.split(':').any { it.equals(nosso, ignoreCase = true) }
+        val nosso = ComponentName(this, ServicoDoThreadSmart::class.java)
+        val ligado = ativos.split(':').any { ComponentName.unflattenFromString(it) == nosso }
         statusDoServico.text = if (ligado) {
             "Serviço de acessibilidade: ATIVO"
         } else {

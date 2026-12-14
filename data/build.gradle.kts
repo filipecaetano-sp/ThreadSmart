@@ -30,6 +30,7 @@ dependencies {
     api(project(":core"))
     api(libs.androidx.datastore.preferences)
     api(libs.kotlinx.coroutines.android)
+    // BancoDeDados expõe RoomDatabase como superclasse na API pública.
     api(libs.androidx.room.runtime)
     ksp(libs.androidx.room.compiler)
 }

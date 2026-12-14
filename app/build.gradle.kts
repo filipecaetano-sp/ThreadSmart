@@ -13,8 +13,8 @@ android {
         applicationId = "br.com.threadsmart"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.4.0-preview"
+        versionCode = 5
+        versionName = "0.4.1-preview"
     }
 
     buildTypes {

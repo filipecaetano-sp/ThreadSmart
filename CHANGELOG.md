@@ -1,3 +1,12 @@
+# 0.4.1-preview — correções de estabilidade e painel
+
+- Corrige tratamento de progresso de mídia versus carregamento global, considera visibilidade real do nó e preserva bloqueio por avisos explícitos.
+- Evita adiamento indefinido da análise por eventos repetidos; distingue ausência de janela, ausência de controles, publicação sem ID e publicação não visível.
+- Fechamento × encerra sessão e cancela tarefas; reabertura explícita pela aba Início. Mantém restrição pendente, sem reativar sessão automaticamente.
+- Painel com altura limitada, conteúdo rolável, botão de emergência fora da rolagem, rótulos de acessibilidade, cores de estado e arraste limitado.
+- Suspende e cancela autorizações pendentes diante de tela indisponível; revalida restrição, carregamento e visibilidade na confirmação individual.
+- Diagnóstico numérico local e quatro testes de regressão. Compilação Android e testes em dispositivo pendentes.
+
 # 0.4.0-preview — consolidação
 
 - Painel Android Views, sete seções, gráficos reais, histórico sem conteúdo e laboratório isolado.

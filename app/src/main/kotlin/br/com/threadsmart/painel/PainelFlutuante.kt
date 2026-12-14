@@ -11,6 +11,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import br.com.threadsmart.core.config.TamanhoDoPainel
 import br.com.threadsmart.core.navegacao.EstadoAssistente
@@ -25,6 +26,8 @@ class PainelFlutuante(
     private val acoes: Acoes
 ) {
     interface Acoes {
+        fun aoFechar()
+        fun aoReanalisar()
         fun aoIniciar()
         fun aoReiniciarAposVerificacao()
         fun aoPausar()
@@ -42,6 +45,7 @@ class PainelFlutuante(
     private var tamanho = TamanhoDoPainel.MEDIO
     private var minimizado = false
     private var anexado = false
+    val estaExibido: Boolean get() = anexado
 
     private val janelas: WindowManager = servico.getSystemService(WindowManager::class.java)
     private val densidade = servico.resources.displayMetrics.density
@@ -64,7 +68,8 @@ class PainelFlutuante(
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
     }
     private val botaoTamanho = botaoPequeno("⤢") { alternarTamanho() }
-    private val botaoMinimizar = botaoPequeno("—") { alternarMinimizacao() }
+    private val botaoMinimizar = botaoPequeno("—") { alternarMinimizacao() }.apply { contentDescription = "Minimizar painel" }
+    private val botaoFechar = botaoPequeno("×") { acoes.aoFechar() }.apply { contentDescription = "Fechar painel e encerrar sessão" }
     private val estadoView = TextView(servico).apply { textSize = 13f; setTextColor(COR_DESTAQUE) }
     private val mensagemView = TextView(servico).apply { textSize = 12f; setTextColor(Color.LTGRAY) }
     private val contadorView = TextView(servico).apply { textSize = 11f; setTextColor(Color.GRAY) }
@@ -80,15 +85,26 @@ class PainelFlutuante(
     private val encerrar = botao("Encerrar") { acoes.aoEncerrar() }
     private val emergencia = botao("EMERGÊNCIA") { acoes.aoAcionarEmergencia() }.apply { setBackgroundColor(COR_ALERTA) }
     private val diagnostico = botao("Diagnóstico da tela") { acoes.aoCapturarDiagnostico() }
+    private val reanalisar = botao("Reanalisar tela") { acoes.aoReanalisar() }
 
     private val corpo = LinearLayout(servico).apply {
         orientation = LinearLayout.VERTICAL
         addView(estadoView)
         addView(mensagemView)
         addView(contadorView)
-        listOf(iniciar, reiniciar, continuar, pausar, curtir, ignorar, proxima, atualizar, diagnostico, encerrar, emergencia)
+        listOf(iniciar, reiniciar, continuar, pausar, curtir, ignorar, proxima, atualizar, reanalisar, diagnostico, encerrar)
             .forEach { addView(it) }
     }
+
+    private val rolagem = object : ScrollView(servico) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val limite = (resources.displayMetrics.heightPixels * 0.52f).toInt().coerceAtLeast(dp(120))
+            val modo = View.MeasureSpec.getMode(heightMeasureSpec)
+            val tamanho = View.MeasureSpec.getSize(heightMeasureSpec)
+            val maximo = if (modo == View.MeasureSpec.UNSPECIFIED) limite else minOf(tamanho, limite)
+            super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(maximo, View.MeasureSpec.AT_MOST))
+        }
+    }.apply { isFillViewport = false; addView(corpo) }
 
     private val cabecalho = LinearLayout(servico).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -97,6 +113,7 @@ class PainelFlutuante(
         addView(titulo)
         addView(botaoTamanho)
         addView(botaoMinimizar)
+        addView(botaoFechar)
     }
 
     private val raiz = LinearLayout(servico).apply {
@@ -108,7 +125,8 @@ class PainelFlutuante(
             setStroke(dp(1), COR_DESTAQUE)
         }
         addView(cabecalho)
-        addView(corpo)
+        addView(rolagem)
+        addView(emergencia)
     }
 
     init {
@@ -143,7 +161,7 @@ class PainelFlutuante(
             TamanhoDoPainel.MEDIO -> 260
             TamanhoDoPainel.GRANDE -> 320
         }
-        parametros.width = if (minimizado) WindowManager.LayoutParams.WRAP_CONTENT else dp(largura)
+        parametros.width = if (minimizado) WindowManager.LayoutParams.WRAP_CONTENT else minOf(dp(largura), (servico.resources.displayMetrics.widthPixels - dp(16)).coerceAtLeast(dp(100)))
         atualizarJanela()
     }
 
@@ -152,6 +170,7 @@ class PainelFlutuante(
         mensagemView.text = mensagem
         contadorView.text = "Publicações analisadas: $publicacoesAnalisadas"
         indicador.setTextColor(corDoEstado(estado))
+        estadoView.setTextColor(corDoEstado(estado))
 
         val ativos = estado in ESTADOS_ATIVOS
         mostrar(iniciar, estado == EstadoAssistente.IDLE || estado == EstadoAssistente.STOPPED || estado == EstadoAssistente.ERROR)
@@ -170,7 +189,8 @@ class PainelFlutuante(
         mostrar(proxima, podeNavegar)
         mostrar(atualizar, podeNavegar)
         mostrar(diagnostico, ativos)
-        mostrar(encerrar, estado != EstadoAssistente.IDLE && estado != EstadoAssistente.STOPPED)
+        mostrar(reanalisar, estado == EstadoAssistente.ANALYZING)
+        mostrar(encerrar, estado != EstadoAssistente.IDLE && estado != EstadoAssistente.STOPPED && estado != EstadoAssistente.RESTRICTION_DETECTED)
         mostrar(emergencia, ativos || estado == EstadoAssistente.PAUSED)
     }
 
@@ -180,10 +200,12 @@ class PainelFlutuante(
 
     private fun alternarMinimizacao() {
         minimizado = !minimizado
-        corpo.visibility = if (minimizado) View.GONE else View.VISIBLE
+        rolagem.visibility = if (minimizado) View.GONE else View.VISIBLE
+        // Emergência fica fora da rolagem e permanece disponível em sessão ativa.
         titulo.visibility = if (minimizado) View.GONE else View.VISIBLE
         botaoTamanho.visibility = if (minimizado) View.GONE else View.VISIBLE
         botaoMinimizar.text = if (minimizado) "▢" else "—"
+        botaoMinimizar.contentDescription = if (minimizado) "Expandir painel" else "Minimizar painel"
         aplicarTamanho(tamanho)
     }
 
@@ -220,8 +242,9 @@ class PainelFlutuante(
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    parametros.x = (inicioX + (evento.rawX - toqueX).toInt()).coerceAtLeast(0)
-                    parametros.y = (inicioY + (evento.rawY - toqueY).toInt()).coerceAtLeast(0)
+                    val tela = servico.resources.displayMetrics
+                    parametros.x = (inicioX + (evento.rawX - toqueX).toInt()).coerceIn(0, (tela.widthPixels - raiz.width).coerceAtLeast(0))
+                    parametros.y = (inicioY + (evento.rawY - toqueY).toInt()).coerceIn(0, (tela.heightPixels - raiz.height - dp(48)).coerceAtLeast(0))
                     atualizarJanela()
                     true
                 }
@@ -232,10 +255,13 @@ class PainelFlutuante(
 
     private fun botao(rotulo: String, aoClicar: () -> Unit) = Button(servico).apply {
         text = rotulo
-        textSize = 12f
+        textSize = 13f
+        minHeight = dp(40)
+        minimumHeight = dp(40)
+        setPadding(dp(8), dp(4), dp(8), dp(4))
         isAllCaps = false
         setTextColor(Color.WHITE)
-        setBackgroundColor(COR_BOTAO)
+        background = GradientDrawable().apply { setColor(COR_BOTAO); cornerRadius = dp(8).toFloat() }
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(4) }
@@ -252,6 +278,8 @@ class PainelFlutuante(
         setBackgroundColor(Color.TRANSPARENT)
         minWidth = 0
         minimumWidth = 0
+        setPadding(0, 0, 0, 0)
+        layoutParams = LinearLayout.LayoutParams(dp(40), dp(44))
         setOnClickListener { aoClicar() }
     }
 
@@ -282,7 +310,7 @@ class PainelFlutuante(
     private companion object {
         val COR_FUNDO = Color.argb(235, 0, 0, 0)
         val COR_BOTAO = Color.rgb(38, 38, 38)
-        val COR_DESTAQUE = Color.rgb(229, 57, 53)
+        val COR_DESTAQUE = Color.rgb(187, 160, 255)
         val COR_ALERTA = Color.rgb(160, 20, 20)
         val COR_AVISO = Color.rgb(255, 167, 38)
         val COR_ATIVO = Color.rgb(102, 187, 106)

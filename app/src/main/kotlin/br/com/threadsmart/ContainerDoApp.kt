@@ -23,6 +23,10 @@ class ContainerDoApp private constructor(contexto: Context) {
     val repositorioDeConfiguracoes = RepositorioDeConfiguracoes(contexto)
     private val preferencias = contexto.getSharedPreferences(ARQUIVO_PREFERENCIAS, Context.MODE_PRIVATE)
 
+    var painelOculto: Boolean
+        get() = preferencias.getBoolean("painel_oculto", false)
+        set(valor) = preferencias.edit().putBoolean("painel_oculto", valor).apply()
+
     var consentimentoAceito: Boolean
         get() = preferencias.getBoolean(CHAVE_CONSENTIMENTO, false)
         set(valor) = preferencias.edit().putBoolean(CHAVE_CONSENTIMENTO, valor).apply()

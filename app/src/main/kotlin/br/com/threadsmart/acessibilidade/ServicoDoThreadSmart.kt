@@ -38,6 +38,7 @@ import br.com.threadsmart.core.sessao.ResultadoComando
 import br.com.threadsmart.core.sessao.ResultadoConfirmacao
 import br.com.threadsmart.core.sessao.ResultadoDaAnalise
 import br.com.threadsmart.painel.PainelFlutuante
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -75,7 +76,15 @@ class ServicoDoThreadSmart : AccessibilityService(), PainelFlutuante.Acoes {
     private var curtidaConfirmadaEm = 0L
     private var tocouPeloAplicativo = false
 
-    private val tarefaDeAnalise = Runnable { analisarTela() }
+    private var analiseAgendada = false
+    private var painelOculto = false
+    var diagnosticoResumido: String = "Nenhuma leitura realizada."
+        private set
+
+    private val tarefaDeAnalise = Runnable {
+        analiseAgendada = false
+        if (!painelOculto && sessaoAtiva()) analisarTela()
+    }
     private val tarefaDeVigia = object : Runnable {
         override fun run() {
             vigiarJanelaAtiva()
@@ -85,6 +94,7 @@ class ServicoDoThreadSmart : AccessibilityService(), PainelFlutuante.Acoes {
     private val receptorDeTela = object : BroadcastReceiver() {
         override fun onReceive(contexto: Context, intencao: Intent) {
             if (gerenciador?.usuarioSaiuDoThreads("Tela bloqueada") is ResultadoComando.Aceito) {
+                limparPendencias()
                 atualizarPainel("Tela bloqueada. Sessão pausada.")
             }
         }
@@ -97,30 +107,40 @@ class ServicoDoThreadSmart : AccessibilityService(), PainelFlutuante.Acoes {
         instancia = this
         container = ContainerDoApp.obter(this)
         notificador = Notificador(this)
+        painelOculto = container.painelOculto || !container.consentimentoAceito
         painel = PainelFlutuante(this, this).also {
-            it.exibir()
+            if (!painelOculto) it.exibir()
             it.mostrarStatus(EstadoAssistente.IDLE, "Preparando...", 0)
         }
         registerReceiver(receptorDeTela, IntentFilter(Intent.ACTION_SCREEN_OFF))
 
         escopo.launch {
-            configuracoes = container.repositorioDeConfiguracoes.configuracoes.first()
-            aplicarConfiguracoes()
-            val novo = withContext(Dispatchers.IO) { container.criarGerenciador(configuracoes) }
-            if (container.restricaoPendente) novo.restaurarRestricaoPendente()
-            gerenciador = novo
-            atualizarPainel(
-                if (container.restricaoPendente) MENSAGEM_RESTRICAO else "Pronto. Abra o Threads e toque em Iniciar análise."
-            )
-            container.repositorioDeConfiguracoes.configuracoes.collect {
-                configuracoes = it
+            try {
+                configuracoes = container.repositorioDeConfiguracoes.configuracoes.first()
                 aplicarConfiguracoes()
+                val novo = withContext(Dispatchers.IO) { container.criarGerenciador(configuracoes) }
+                if (container.restricaoPendente) novo.restaurarRestricaoPendente()
+                gerenciador = novo
+                atualizarPainel(
+                    if (container.restricaoPendente) MENSAGEM_RESTRICAO else "Pronto. Abra o Threads e toque em Iniciar análise."
+                )
+                container.repositorioDeConfiguracoes.configuracoes.collect {
+                    configuracoes = it
+                    aplicarConfiguracoes()
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                limparPendencias()
+                if (sessaoAtiva() || gerenciador?.estado == EstadoAssistente.PAUSED) gerenciador?.encerrar()
+                gerenciador = null
+                atualizarPainel("Não foi possível preparar o serviço. Desative e reative a acessibilidade.")
             }
         }
     }
 
     override fun onInterrupt() {
         if (gerenciador?.usuarioSaiuDoThreads("Serviço interrompido pelo sistema") is ResultadoComando.Aceito) {
+            limparPendencias()
             atualizarPainel("O sistema interrompeu o serviço. Sessão pausada.")
         }
     }
@@ -137,7 +157,7 @@ class ServicoDoThreadSmart : AccessibilityService(), PainelFlutuante.Acoes {
 
     private fun liberarRecursos() {
         if (sessaoAtiva() || gerenciador?.estado == EstadoAssistente.PAUSED) gerenciador?.encerrar()
-        handler.removeCallbacksAndMessages(null)
+        limparPendencias()
         runCatching { unregisterReceiver(receptorDeTela) }
         painel?.remover()
         painel = null
@@ -154,28 +174,38 @@ class ServicoDoThreadSmart : AccessibilityService(), PainelFlutuante.Acoes {
 
     override fun onAccessibilityEvent(evento: AccessibilityEvent?) {
         if (evento?.packageName?.toString() != PACOTE_THREADS) return
-        if (!sessaoAtiva()) return
+        if (painelOculto || !sessaoAtiva()) return
         agendarAnalise()
     }
 
     private fun agendarAnalise() {
+        // Não reinicia o temporizador a cada evento: feeds animados não podem impedir a leitura indefinidamente.
+        if (painelOculto || !sessaoAtiva() || analiseAgendada) return
         val atraso = if (configuracoes.modoEconomico) {
             configuracoes.frequenciaDaAnaliseVisualMs * 2
         } else {
             configuracoes.frequenciaDaAnaliseVisualMs
         }
-        handler.removeCallbacks(tarefaDeAnalise)
-        handler.postDelayed(tarefaDeAnalise, atraso)
+        analiseAgendada = handler.postDelayed(tarefaDeAnalise, atraso)
     }
 
     private fun sessaoAtiva(): Boolean = gerenciador?.estado in ESTADOS_ATIVOS
 
+    private fun limparPendencias() {
+        handler.removeCallbacksAndMessages(null)
+        analiseAgendada = false
+        idPendente = null
+        idsAntesDaNavegacao = emptySet()
+        ultimosVisiveis = emptySet()
+        tocouPeloAplicativo = false
+    }
+
     /** Só lê a janela se o aplicativo em primeiro plano for o Threads. Qualquer outro app nunca é lido. */
     private fun lerTela(): Conversao? {
-        if (!container.consentimentoAceito || !sessaoAtiva()) return null
+        if (painelOculto || !container.consentimentoAceito || !sessaoAtiva()) return null
         val raizReal = rootInActiveWindow ?: return null
         if (raizReal.packageName?.toString() != PACOTE_THREADS) return null
-        return ConversorDeArvore.converter(raizReal)
+        return try { ConversorDeArvore.converter(raizReal) } catch (_: RuntimeException) { null }
     }
 
     private fun telaAtual(): RetanguloDeTela {
@@ -186,9 +216,24 @@ class ServicoDoThreadSmart : AccessibilityService(), PainelFlutuante.Acoes {
     private fun analisarTela() {
         val g = gerenciador ?: return
         if (g.estado !in ESTADOS_ATIVOS) return
-        val conversao = lerTela() ?: return
+        val conversao = lerTela() ?: run {
+            diagnosticoResumido = "Janela do Threads indisponível para leitura."
+            if (g.estado in ESTADOS_COM_PUBLICACAO || g.estado == EstadoAssistente.USER_CONFIRMED || g.estado == EstadoAssistente.NAVIGATION_REQUESTED) {
+                g.usuarioSaiuDoThreads("Janela indisponível durante uma ação pendente")
+                limparPendencias()
+                atualizarPainel("Tela indisponível. Ação pendente cancelada; volte ao Threads e continue manualmente.")
+            } else {
+                atualizarPainel("Tela indisponível. Abra o Threads ou toque em Reanalisar.")
+            }
+            return
+        }
         when (val extracao = extrator.extrair(conversao.raiz, telaAtual())) {
-            ResultadoDaExtracao.ForaDoAlvo, ResultadoDaExtracao.TelaSensivel -> return
+            ResultadoDaExtracao.ForaDoAlvo, ResultadoDaExtracao.TelaSensivel -> {
+                g.usuarioSaiuDoThreads("Tela fora do alvo ou sensível")
+                limparPendencias()
+                diagnosticoResumido = "Leitura suspensa por segurança."
+                atualizarPainel("Leitura suspensa. Volte ao feed e continue manualmente.")
+            }
             is ResultadoDaExtracao.Extraida -> processar(g, conversao, extracao)
         }
     }
@@ -198,16 +243,26 @@ class ServicoDoThreadSmart : AccessibilityService(), PainelFlutuante.Acoes {
         val restricao = g.analisarTextosDeAviso(extracao.textosForaDasPublicacoes)
         if (restricao.detectada) {
             container.restricaoPendente = true
-            handler.removeCallbacks(tarefaDeAnalise)
+            limparPendencias()
             notificador.alertar("ThreadSmart interrompeu a sessão", MENSAGEM_RESTRICAO)
             atualizarPainel(MENSAGEM_RESTRICAO)
             return
         }
 
-        // 2) Carregando ou sem conexão: não analisa.
-        when (detectorDeSituacao.analisar(conversao.raiz, extracao.textosForaDasPublicacoes)) {
+        val quantidadeVisivel = extracao.publicacoes.count { it.fracaoVisivelDoBotao >= FRACAO_MINIMA }
+        val situacao = detectorDeSituacao.analisar(conversao.raiz, extracao.textosForaDasPublicacoes, quantidadeVisivel > 0)
+        diagnosticoResumido = "Tela: ${situacao.name} | Identificadas: ${extracao.publicacoes.size} | Visíveis: $quantidadeVisivel | Sem identificação: ${extracao.semIdentificacao}"
+        // 2) Não preserva uma autorização antiga se a tela ficou indisponível.
+        if (situacao != SituacaoDaTela.NORMAL && g.estado != EstadoAssistente.ANALYZING) {
+            g.usuarioSaiuDoThreads("Tela temporariamente indisponível")
+            limparPendencias()
+            atualizarPainel("Tela indisponível. Sessão pausada e ação pendente cancelada.")
+            return
+        }
+        // Carregamento global ou sem conexão: não analisa.
+        when (situacao) {
             SituacaoDaTela.SEM_CONEXAO -> { atualizarPainel("Sem conexão com a internet. Aguardando."); return }
-            SituacaoDaTela.CARREGANDO -> { atualizarPainel("Carregando conteúdo..."); return }
+            SituacaoDaTela.CARREGANDO -> { atualizarPainel("Carregamento ou tela sem publicação reconhecível. Role manualmente ou reanalise."); return }
             SituacaoDaTela.NORMAL -> Unit
         }
 
@@ -240,7 +295,7 @@ class ServicoDoThreadSmart : AccessibilityService(), PainelFlutuante.Acoes {
             } else if (SystemClock.elapsedRealtime() - curtidaConfirmadaEm > TEMPO_MAXIMO_CURTIDA_MS) {
                 g.desistirDaCurtida()
                 idPendente = null
-                atualizarPainel("Tempo esgotado: nenhuma curtida foi feita.")
+                atualizarPainel("Tempo esgotado: nenhuma curtida foi confirmada pelo assistente.")
             } else {
                 agendarAnalise()
             }
@@ -260,14 +315,19 @@ class ServicoDoThreadSmart : AccessibilityService(), PainelFlutuante.Acoes {
                 it.fracaoVisivelDoBotao >= FRACAO_MINIMA && it.observada.id !in analisadosNaSessao
             }
             if (proxima == null) {
-                atualizarPainel("Nenhuma publicação nova visível. Role a tela.")
+                atualizarPainel(when {
+                    extracao.publicacoes.isEmpty() && extracao.semIdentificacao > 0 -> "Publicações sem identificação confiável. Use Diagnóstico da tela."
+                    extracao.publicacoes.isEmpty() -> "Nenhum controle de publicação reconhecido. Use Diagnóstico da tela."
+                    quantidadeVisivel == 0 -> "Nenhuma publicação totalmente visível. Role manualmente."
+                    else -> "Nenhuma publicação nova visível. Role a tela."
+                })
                 return
             }
-            analisadosNaSessao.add(proxima.observada.id)
             val resultado = g.analisarPublicacao(proxima.observada)
             if (resultado !is ResultadoDaAnalise.Recusada && resultado !is ResultadoDaAnalise.PausaObrigatoria &&
                 resultado !is ResultadoDaAnalise.Interrompida
             ) {
+                analisadosNaSessao.add(proxima.observada.id)
                 publicacoesAnalisadas++
             }
             idPendente = when (resultado) {
@@ -292,11 +352,42 @@ class ServicoDoThreadSmart : AccessibilityService(), PainelFlutuante.Acoes {
         if (g.estado !in ESTADOS_ATIVOS) return
         val pacote = rootInActiveWindow?.packageName?.toString() ?: return
         if (pacote != PACOTE_THREADS && g.usuarioSaiuDoThreads("Outro aplicativo em primeiro plano") is ResultadoComando.Aceito) {
+            limparPendencias()
             atualizarPainel("Você saiu do Threads. Sessão pausada.")
         }
     }
 
     // ------------------------------------------------------------------ ações do painel
+
+    /** Reabre apenas a interface; não autoriza nem inicia uma sessão. */
+    fun reabrirPainel(): Boolean {
+        if (!container.consentimentoAceito) return false
+        if (!painelOculto && painel?.estaExibido == true) return true
+        painelOculto = false
+        container.painelOculto = false
+        painel?.exibir()
+        atualizarPainel(if (container.restricaoPendente) MENSAGEM_RESTRICAO else "Abra o Threads e inicie uma análise manualmente.")
+        return painel?.estaExibido == true
+    }
+
+    override fun aoFechar() {
+        painelOculto = true
+        container.painelOculto = true
+        limparPendencias()
+        try {
+            if (sessaoAtiva() || gerenciador?.estado == EstadoAssistente.PAUSED) gerenciador?.encerrar()
+        } finally {
+            painel?.remover()
+        }
+        diagnosticoResumido = "Painel fechado; nenhuma análise em execução."
+    }
+
+    override fun aoReanalisar() {
+        if (!painelOculto && gerenciador?.estado == EstadoAssistente.ANALYZING) {
+            atualizarPainel("Solicitação de leitura manual recebida.")
+            agendarAnalise()
+        }
+    }
 
     override fun aoIniciar() {
         val g = gerenciador ?: return atualizarPainel("Aguarde: o serviço ainda está sendo preparado.")
@@ -312,7 +403,8 @@ class ServicoDoThreadSmart : AccessibilityService(), PainelFlutuante.Acoes {
     }
 
     private fun iniciarSessao(g: GerenciadorDeSessao, contaVerificada: Boolean) {
-        if (!container.consentimentoAceito) return atualizarPainel("Aceite o aviso de uso antes de começar.")
+        if (painelOculto || !container.consentimentoAceito) return atualizarPainel("Aceite o aviso de uso antes de começar.")
+        if (rootInActiveWindow?.packageName?.toString() != PACOTE_THREADS) return atualizarPainel("Abra o Threads antes de iniciar.")
         when (val r = g.iniciar(configuracoes.sessao, autorizadoPeloUsuario = true, contaVerificadaPeloUsuario = contaVerificada)) {
             ResultadoComando.Aceito -> {
                 if (contaVerificada) container.restricaoPendente = false
@@ -329,10 +421,15 @@ class ServicoDoThreadSmart : AccessibilityService(), PainelFlutuante.Acoes {
         }
     }
 
-    override fun aoPausar() = tratarComando(gerenciador?.pausar())
+    override fun aoPausar() {
+        val r = gerenciador?.pausar()
+        if (r is ResultadoComando.Aceito) limparPendencias()
+        tratarComando(r)
+    }
 
     override fun aoContinuar() {
-        if (!container.consentimentoAceito) return atualizarPainel("Aceite o aviso de uso antes de continuar.")
+        if (painelOculto || !container.consentimentoAceito) return atualizarPainel("Aceite o aviso de uso antes de continuar.")
+        if (rootInActiveWindow?.packageName?.toString() != PACOTE_THREADS) return atualizarPainel("Volte ao Threads antes de continuar.")
         val r = gerenciador?.continuar()
         tratarComando(r)
         if (r is ResultadoComando.Aceito) {
@@ -343,14 +440,17 @@ class ServicoDoThreadSmart : AccessibilityService(), PainelFlutuante.Acoes {
     }
 
     override fun aoEncerrar() {
+        if (container.restricaoPendente) {
+            limparPendencias()
+            return atualizarPainel(MENSAGEM_RESTRICAO)
+        }
         tratarComando(gerenciador?.encerrar())
-        handler.removeCallbacks(tarefaDeAnalise)
+        limparPendencias()
     }
 
     override fun aoAcionarEmergencia() {
         tratarComando(gerenciador?.acionarEmergencia())
-        handler.removeCallbacks(tarefaDeAnalise)
-        handler.removeCallbacks(tarefaDeVigia)
+        limparPendencias()
     }
 
     override fun aoIgnorar() {
@@ -360,7 +460,7 @@ class ServicoDoThreadSmart : AccessibilityService(), PainelFlutuante.Acoes {
     }
 
     override fun aoCurtir() {
-        if (!container.consentimentoAceito) return
+        if (painelOculto || !container.consentimentoAceito) return
         val g = gerenciador ?: return
         when (g.estado) {
             EstadoAssistente.POST_DETECTED -> {
@@ -378,7 +478,20 @@ class ServicoDoThreadSmart : AccessibilityService(), PainelFlutuante.Acoes {
         val conversao = lerTela() ?: return atualizarPainel("O Threads não está na tela.")
         val extracao = extrator.extrair(conversao.raiz, telaAtual()) as? ResultadoDaExtracao.Extraida
             ?: return atualizarPainel("Não foi possível ler a tela agora.")
-        val publicacao = extracao.publicacoes.firstOrNull { it.observada.id == id }
+        val restricao = g.analisarTextosDeAviso(extracao.textosForaDasPublicacoes)
+        if (restricao.detectada) {
+            container.restricaoPendente = true
+            limparPendencias()
+            notificador.alertar("ThreadSmart interrompeu a sessão", MENSAGEM_RESTRICAO)
+            return atualizarPainel(MENSAGEM_RESTRICAO)
+        }
+        val haVisivel = extracao.publicacoes.any { it.fracaoVisivelDoBotao >= FRACAO_MINIMA }
+        if (detectorDeSituacao.analisar(conversao.raiz, extracao.textosForaDasPublicacoes, haVisivel) != SituacaoDaTela.NORMAL) {
+            g.ignorar()
+            idPendente = null
+            return atualizarPainel("Tela em carregamento ou sem conexão. Confirmação cancelada.")
+        }
+        val publicacao = extracao.publicacoes.firstOrNull { it.observada.id == id && it.fracaoVisivelDoBotao >= FRACAO_MINIMA }
         if (publicacao == null) {
             g.ignorar()
             idPendente = null
@@ -412,7 +525,7 @@ class ServicoDoThreadSmart : AccessibilityService(), PainelFlutuante.Acoes {
 
     /** Confere na tela se a curtida realmente aconteceu, em vez de confiar no comando enviado. */
     private fun conferirCurtida(g: GerenciadorDeSessao, id: String, tocou: Boolean) {
-        if (g.estado != EstadoAssistente.USER_CONFIRMED) return
+        if (painelOculto || g !== gerenciador || g.estado != EstadoAssistente.USER_CONFIRMED || id != idPendente) return
         val conversao = lerTela()
         val extracao = conversao?.let { extrator.extrair(it.raiz, telaAtual()) }
         val confirmada = tocou && extracao != null && verificador.verificar(extracao, id) == PosCondicao.CURTIDA_CONFIRMADA
@@ -428,7 +541,8 @@ class ServicoDoThreadSmart : AccessibilityService(), PainelFlutuante.Acoes {
     override fun aoAtualizarFeed() = navegar(paraBaixo = true)
 
     private fun navegar(paraBaixo: Boolean) {
-        if (!container.consentimentoAceito) return
+        if (painelOculto || !container.consentimentoAceito) return
+        if (rootInActiveWindow?.packageName?.toString() != PACOTE_THREADS) return atualizarPainel("Volte ao Threads antes de navegar.")
         val g = gerenciador ?: return
         val r = g.solicitarNavegacao()
         if (r !is ResultadoComando.Aceito) return tratarComando(r)
@@ -464,7 +578,7 @@ class ServicoDoThreadSmart : AccessibilityService(), PainelFlutuante.Acoes {
         if (!container.consentimentoAceito || !sessaoAtiva()) return atualizarPainel("Inicie uma sessão com consentimento para gerar o diagnóstico.")
         val conversao = lerTela() ?: return atualizarPainel("Abra o Threads e tente de novo: ele precisa estar na tela.")
         if (extrator.extrair(conversao.raiz, telaAtual()) !is ResultadoDaExtracao.Extraida) return atualizarPainel("Diagnóstico indisponível nesta tela.")
-        val relatorio = DiagnosticoDeArvore.formatar(conversao.raiz, redigirTextos = true)
+        val relatorio = "$diagnosticoResumido\n\n" + DiagnosticoDeArvore.formatar(conversao.raiz, redigirTextos = true)
         val area = getSystemService(ClipboardManager::class.java)
         area?.setPrimaryClip(ClipData.newPlainText("Diagnóstico do ThreadSmart", relatorio))
         atualizarPainel("Diagnóstico copiado (${relatorio.length} caracteres). Cole onde quiser analisar.")
@@ -472,9 +586,9 @@ class ServicoDoThreadSmart : AccessibilityService(), PainelFlutuante.Acoes {
 
     /** Revoga o acesso imediatamente, antes da limpeza do histórico. */
     fun revogarConsentimento() {
-        handler.removeCallbacksAndMessages(null)
-        gerenciador?.encerrar()
-        idPendente = null
+        painelOculto = true
+        limparPendencias()
+        if (sessaoAtiva() || gerenciador?.estado == EstadoAssistente.PAUSED) gerenciador?.encerrar()
         painel?.remover()
         disableSelf()
     }

@@ -14,6 +14,7 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import br.com.threadsmart.acessibilidade.ServicoDoThreadSmart
 import br.com.threadsmart.core.armazenamento.OrigemDados
 import br.com.threadsmart.core.armazenamento.RegistroEvento
@@ -99,6 +100,15 @@ class PainelActivity : Activity() {
                 bloco("Consentimento", if (container.consentimentoAceito) "Aceito" else "Pendente — configure antes de iniciar")
                 bloco("Serviço", if (ServicoDoThreadSmart.instancia != null) "Conectado" else "Desconectado")
                 bloco("Restrições", if (container.restricaoPendente) "Atenção: verifique sua conta pelos canais oficiais antes de retomar." else "Nenhum alerta pendente registrado pelo assistente. Isso não é garantia de que a conta está sem restrições.")
+                acao("Reabrir painel flutuante") {
+                    val servico = ServicoDoThreadSmart.instancia
+                    if (servico == null || !servico.reabrirPainel()) {
+                        Toast.makeText(this, "Aceite o aviso e ative a acessibilidade nas configurações.", Toast.LENGTH_LONG).show()
+                        abrirConfiguracoes()
+                    } else {
+                        Toast.makeText(this, "Painel reaberto. Nenhuma sessão iniciada.", Toast.LENGTH_SHORT).show()
+                    }
+                }
                 acao("Abrir configurações") { abrirConfiguracoes() }
                 carregar(0) { eventos ->
                     val r = AgregadorDeEstatisticas().resumir(eventos)
@@ -152,6 +162,7 @@ class PainelActivity : Activity() {
                 bloco("Android", "Versão ${Build.VERSION.RELEASE} • API ${Build.VERSION.SDK_INT}")
                 bloco("Dispositivo", "${Build.MANUFACTURER} ${Build.MODEL}")
                 bloco("Serviço", if (ServicoDoThreadSmart.instancia != null) "Conectado" else "Desconectado")
+                bloco("Último diagnóstico da sessão", ServicoDoThreadSmart.instancia?.diagnosticoResumido ?: "Nenhuma sessão conectada.")
                 bloco("Falhas ao gravar eventos", container.repositorioDeEventos.falhasDeEscrita.toString())
                 bloco("Validação", "O reconhecimento real do Threads depende da estrutura disponível na versão instalada. Não considere telas simuladas como teste em aparelho.")
                 acao("Atualizar diagnóstico") { mostrar(4) }
