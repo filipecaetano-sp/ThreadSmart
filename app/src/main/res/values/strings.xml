@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_nome">ThreadSmart</string>
+    <string name="descricao_servico">Lê a tela do Threads somente enquanto você mantém uma sessão ativa, para sugerir publicações e conferir o estado das curtidas. Nada sai do aparelho. Curtidas só acontecem com a sua confirmação.</string>
+</resources>

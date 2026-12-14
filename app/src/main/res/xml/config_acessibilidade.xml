@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  O ThreadSmart NÃO é uma ferramenta de acessibilidade para pessoas com deficiência e, por isso, não
+  declara isAccessibilityTool. Os eventos são limitados ao pacote do Threads.
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewScrolled"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagReportViewIds"
+    android:canPerformGestures="true"
+    android:canRetrieveWindowContent="true"
+    android:description="@string/descricao_servico"
+    android:notificationTimeout="300"
+    android:packageNames="com.instagram.barcelona"
+    android:settingsActivity="br.com.threadsmart.MainActivity" />

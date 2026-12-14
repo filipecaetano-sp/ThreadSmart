@@ -1,0 +1,22 @@
+# Catálogo de versões do ThreadSmart.
+# Pesquisadas em dezembro/2026 na documentação oficial (Kotlin, AGP, AndroidX, KSP, Gradle).
+[versions]
+kotlin = "2.4.21"        # estável mais recente; o 2.5.0 saiu em 02/12/2026 e ainda está muito recente
+agp = "9.3.1"            # compatível com Kotlin 2.4.21 e Gradle 9.5.1
+ksp = "2.3.10"           # KSP 2.3+ não é mais atrelado à versão do Kotlin
+room = "2.8.5"           # linha estável 2.x (existe o Room 3, mas é um artefato novo e não foi adotado)
+datastore = "1.2.0"
+coroutines = "1.10.2"
+
+[libraries]
+androidx-room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
+androidx-room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
+androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+
+[plugins]
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+android-library = { id = "com.android.library", version.ref = "agp" }
+android-application = { id = "com.android.application", version.ref = "agp" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+androidx-room = { id = "androidx.room", version.ref = "room" }

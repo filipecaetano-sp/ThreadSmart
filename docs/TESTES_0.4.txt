@@ -1,0 +1,3 @@
+Kotlin 1.9.0 / JDK 21 / alvo 17 / -Werror
+Executor local com asserções kotlin-test, não JUnit
+PASS=164 FAIL=0
